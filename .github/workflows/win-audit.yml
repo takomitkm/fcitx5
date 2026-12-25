@@ -37,9 +37,9 @@ jobs:
             mingw-w64-ucrt-x86_64-iso-codes
             mingw-w64-ucrt-x86_64-zlib
             mingw-w64-ucrt-x86_64-libxml2
+            mingw-w64-ucrt-x86_64-meson
             mingw-w64-ucrt-x86_64-python
             git
-            meson
             bison
             flex
       - name: Build+install libxkbcommon (not packaged in MSYS2)
@@ -137,9 +137,9 @@ jobs:
             mingw-w64-clang-x86_64-nlohmann-json
             mingw-w64-clang-x86_64-iso-codes
             mingw-w64-clang-x86_64-zlib
+            mingw-w64-clang-x86_64-meson
             mingw-w64-clang-x86_64-python
             git
-            meson
             bison
             flex
       - name: Build+install libxkbcommon
