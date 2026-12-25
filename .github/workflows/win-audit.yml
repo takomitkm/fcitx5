@@ -1,0 +1,269 @@
+name: win-audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [win-audit]
+  push:
+    branches: [win-audit]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ucrt-gcc-dbus-keyboard:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup MSYS2 ucrt64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-extra-cmake-modules
+            mingw-w64-ucrt-x86_64-dlfcn
+            mingw-w64-ucrt-x86_64-libuv
+            mingw-w64-ucrt-x86_64-dbus
+            mingw-w64-ucrt-x86_64-gettext
+            mingw-w64-ucrt-x86_64-expat
+            mingw-w64-ucrt-x86_64-nlohmann-json
+            mingw-w64-ucrt-x86_64-iso-codes
+            mingw-w64-ucrt-x86_64-zlib
+            mingw-w64-ucrt-x86_64-libxml2
+            git
+            meson
+            bison
+            flex
+      - name: Build+install libxkbcommon (not packaged in MSYS2)
+        shell: msys2 {0}
+        run: |
+          set -e
+          curl -sSL -o xkb.tar.gz https://codeload.github.com/xkbcommon/libxkbcommon/tar.gz/refs/tags/xkbcommon-1.13.3
+          tar -xzf xkb.tar.gz
+          cd libxkbcommon-xkbcommon-1.13.3
+          meson setup build -Denable-wayland=false -Denable-x11=false -Denable-docs=false -Denable-xkbregistry=false
+          meson compile -C build
+          meson install -C build
+      - name: Stage xkeyboard-config data (not packaged in MSYS2)
+        shell: msys2 {0}
+        run: |
+          set -e
+          curl -sSL -o xkc.tar.xz https://www.x.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.43.tar.xz
+          tar -xf xkc.tar.xz
+          mkdir -p /ucrt64/share/xkb
+          cp -r xkeyboard-config-2.43/rules xkeyboard-config-2.43/symbols xkeyboard-config-2.43/types xkeyboard-config-2.43/compat xkeyboard-config-2.43/keycodes /ucrt64/share/xkb/
+          cat > /ucrt64/lib/pkgconfig/xkeyboard-config.pc <<'PC'
+          prefix=/ucrt64
+          datadir=${prefix}/share
+          xkb_base=${datadir}/xkb
+          Name: xkeyboard-config
+          Description: XKB data (staged for CI)
+          Version: 2.43
+          PC
+      - name: Configure Fcitx5 (ENABLE_DBUS=On ENABLE_KEYBOARD=On)
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_DBUS=On -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off \
+            -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off \
+            -DENABLE_KEYBOARD=On -DENABLE_DOC=Off -DUSE_SYSTEMD=Off \
+            -DISOCODES_ISO639_JSON=/ucrt64/share/iso-codes/json/iso_639-3.json 2>&1 | tee cfg.log
+      - name: Build
+        shell: msys2 {0}
+        run: cmake --build build -- -k 0 2>&1 | tee build.log
+      - name: Test
+        shell: msys2 {0}
+        run: |
+          cd build
+          ctest --output-on-failure -E "testlibrary" 2>&1 | tee ../ctest.log
+      - name: DBus IPC throughput bench
+        shell: msys2 {0}
+        run: |
+          dbus-run-session -- bash -c '
+            dbus-test-tool black-hole --session --name=com.example.Bench &
+            BHPID=$!
+            sleep 1
+            S=$(date +%s%N)
+            dbus-test-tool spam --session --dest=com.example.Bench --count=10000 --no-reply --payload=bench
+            RC=$?
+            E=$(date +%s%N)
+            kill $BHPID
+            echo "SPAM_RESULT rc=$RC ms=$(( (E-S)/1000000 )) n=10000"
+          ' | tee dbusbench.log
+      - name: List produced frontend/module DLLs
+        shell: msys2 {0}
+        run: |
+          find build -name '*.dll' | sort | tee dlls.log
+      - name: Upload logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ucrt-dbus-keyboard
+          path: |
+            cfg.log
+            build.log
+            ctest.log
+            dbusbench.log
+            dlls.log
+
+  clang64-upstream-config:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup MSYS2 clang64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            mingw-w64-clang-x86_64-extra-cmake-modules
+            mingw-w64-clang-x86_64-dlfcn
+            mingw-w64-clang-x86_64-libuv
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-gettext-tools
+            mingw-w64-clang-x86_64-dbus
+            mingw-w64-clang-x86_64-expat
+            mingw-w64-clang-x86_64-nlohmann-json
+            mingw-w64-clang-x86_64-iso-codes
+            mingw-w64-clang-x86_64-zlib
+            git
+            meson
+            bison
+            flex
+      - name: Build+install libxkbcommon
+        shell: msys2 {0}
+        run: |
+          set -e
+          curl -sSL -o xkb.tar.gz https://codeload.github.com/xkbcommon/libxkbcommon/tar.gz/refs/tags/xkbcommon-1.13.3
+          tar -xzf xkb.tar.gz
+          cd libxkbcommon-xkbcommon-1.13.3
+          meson setup build -Denable-wayland=false -Denable-x11=false -Denable-docs=false -Denable-xkbregistry=false
+          meson compile -C build
+          meson install -C build
+      - name: Stage xkeyboard-config data
+        shell: msys2 {0}
+        run: |
+          set -e
+          curl -sSL -o xkc.tar.xz https://www.x.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.43.tar.xz
+          tar -xf xkc.tar.xz
+          mkdir -p /clang64/share/xkb
+          cp -r xkeyboard-config-2.43/rules xkeyboard-config-2.43/symbols xkeyboard-config-2.43/types xkeyboard-config-2.43/compat xkeyboard-config-2.43/keycodes /clang64/share/xkb/
+          cat > /clang64/lib/pkgconfig/xkeyboard-config.pc <<'PC'
+          prefix=/clang64
+          datadir=${prefix}/share
+          xkb_base=${datadir}/xkb
+          Name: xkeyboard-config
+          Description: XKB data (staged for CI)
+          Version: 2.43
+          PC
+      - name: Configure (upstream flags, but DBUS=On + KEYBOARD=On)
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_DBUS=On -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off \
+            -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off \
+            -DENABLE_KEYBOARD=On \
+            -DISOCODES_ISO639_JSON=/clang64/share/iso-codes/json/iso_639-3.json \
+            -DCMAKE_CXX_FLAGS=-fexperimental-library 2>&1 | tee cfg.log
+      - name: Build
+        shell: msys2 {0}
+        run: cmake --build build -- -k 0 2>&1 | tee build.log
+      - name: Test
+        shell: msys2 {0}
+        run: cd build && ctest --output-on-failure 2>&1 | tee ../ctest.log
+      - name: Upload logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clang64-dbus-keyboard
+          path: |
+            cfg.log
+            build.log
+            ctest.log
+
+  msvc-probe:
+    # Key question: does Fcitx5 core+utils compile at all under MSVC (cl)?
+    # Deps: ECM (cmake files only), cl-built libxkbcommon, vcpkg gettext/libuv/expat/nlohmann/dlfcn.
+    # DBUS stays Off (no vcpkg dbus port); keyboard ON (xkb data staged) = fullest MSVC config.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python (meson)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install vcpkg deps
+        shell: pwsh
+        run: vcpkg install gettext:x64-windows libuv:x64-windows expat:x64-windows nlohmann-json:x64-windows dlfcn-win32:x64-windows
+      - name: Install ninja+meson
+        shell: pwsh
+        run: |
+          pip install ninja meson
+      - name: Build+install libxkbcommon (MSVC)
+        shell: pwsh
+        run: |
+          curl.exe -sSL -o xkb.tar.gz https://codeload.github.com/xkbcommon/libxkbcommon/tar.gz/refs/tags/xkbcommon-1.13.3
+          tar -xzf xkb.tar.gz
+          cd libxkbcommon-xkbcommon-1.13.3
+          meson setup build --prefix=C:/xkbprefix -Denable-wayland=false -Denable-x11=false -Denable-docs=false -Denable-xkbregistry=false
+          meson compile -C build
+          meson install -C build
+      - name: Stage ECM + xkb data + iso-codes
+        shell: pwsh
+        run: |
+          git clone --depth 1 --branch v6.32.0 https://github.com/KDE/extra-cmake-modules.git $env:RUNNER_TEMP/ecm-src
+          cmake -S $env:RUNNER_TEMP/ecm-src -B $env:RUNNER_TEMP/ecm-build -DCMAKE_INSTALL_PREFIX=C:/ecmprefix
+          cmake --install $env:RUNNER_TEMP/ecm-build
+          curl.exe -sSL -o xkc.tar.xz https://www.x.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.43.tar.xz
+          tar -xf xkc.tar.xz
+          mkdir C:/xkbdata/share/xkb
+          Copy-Item -Recurse xkeyboard-config-2.43/rules,xkeyboard-config-2.43/symbols,xkeyboard-config-2.43/types,xkeyboard-config-2.43/compat,xkeyboard-config-2.43/keycodes C:/xkbdata/share/xkb/
+          Set-Content C:/xkbdata/lib/pkgconfig/xkeyboard-config.pc "prefix=C:/xkbdata`ndatadir=`${prefix}/share`nxkb_base=`${datadir}/xkb`nName: xkeyboard-config`nVersion: 2.43"
+          curl.exe -sSL -o iso.tar.gz https://salsa.debian.org/iso-codes-team/iso-codes/-/archive/v4.20.1/iso-codes-v4.20.1.tar.gz
+          tar -xzf iso.tar.gz
+          New-Item -ItemType Directory -Force C:/isoprefix/share/iso-codes/json | Out-Null
+          Copy-Item iso-codes-v4.20.1/json/*.json C:/isoprefix/share/iso-codes/json/
+          Set-Content C:/isoprefix/lib/pkgconfig/iso-codes.pc "prefix=C:/isoprefix`nName: iso-codes`nVersion: 4.20.1"
+      - name: Configure (MSVC)
+        shell: pwsh
+        run: |
+          $env:PKG_CONFIG_PATH="C:/xkbprefix/lib/pkgconfig;C:/xkbdata/lib/pkgconfig;C:/isoprefix/lib/pkgconfig;C:/vcpkg/installed/x64-windows/lib/pkgconfig"
+          $env:PATH="C:/xkbprefix/bin;C:/vcpkg/installed/x64-windows/bin;$env:PATH"
+          cmake -S . -B build-msvc -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/build/vcpkg.cmake `
+            -DCMAKE_PREFIX_PATH="C:/ecmprefix;C:/xkbprefix" `
+            -DENABLE_DBUS=Off -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off `
+            -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off `
+            -DENABLE_KEYBOARD=On -DENABLE_DOC=Off `
+            -DISOCODES_ISO639_JSON=C:/isoprefix/share/iso-codes/json/iso_639-3.json `
+            -DXKEYBOARDCONFIG_XKBBASE=C:/xkbdata/share/xkb `
+            -DXKEYBOARDCONFIG_DATADIR=C:/xkbdata/share 2>&1 | Tee-Object cfg.log
+          if ($LASTEXITCODE -ne 0) { "CONFIGURE_FAILED rc=$LASTEXITCODE" | Tee-Object cfg-summary.log; exit 0 }
+          "CONFIGURE_OK" | Tee-Object cfg-summary.log
+          cmake --build build-msvc -- -k 0 2>&1 | Tee-Object build.log
+          "BUILD rc=$LASTEXITCODE" | Tee-Object cfg-summary.log -Append
+          cd build-msvc
+          ctest --output-on-failure 2>&1 | Tee-Object ../ctest.log
+          "ctest rc=$LASTEXITCODE" | Tee-Object ../cfg-summary.log -Append
+      - name: Upload logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: msvc-probe
+          path: |
+            cfg.log
+            build.log
+            ctest.log
+            cfg-summary.log
