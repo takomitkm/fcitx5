@@ -204,6 +204,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Activate MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Install winflexbison3 (for libxkbcommon)
+        shell: pwsh
+        run: choco install -y winflexbison3
       - name: Install vcpkg deps
         shell: pwsh
         run: vcpkg install gettext:x64-windows libuv:x64-windows expat:x64-windows nlohmann-json:x64-windows dlfcn-win32:x64-windows
