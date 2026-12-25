@@ -4,8 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [win-audit]
-  push:
-    branches: [win-audit]
 
 permissions:
   contents: read
