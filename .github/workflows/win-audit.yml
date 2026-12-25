@@ -57,9 +57,9 @@ jobs:
         run: |
           set -e
           curl -sSL -o xkc.tar.xz https://www.x.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.43.tar.xz
-          tar -xf xkc.tar.xz
+          tar -xf xkc.tar.xz || true   # symlinked symbols (caps->capslock etc.) need Windows privileges
           mkdir -p /ucrt64/share/xkb
-          cp -r xkeyboard-config-2.43/rules xkeyboard-config-2.43/symbols xkeyboard-config-2.43/types xkeyboard-config-2.43/compat xkeyboard-config-2.43/keycodes /ucrt64/share/xkb/
+          cp -r xkeyboard-config-2.43/rules xkeyboard-config-2.43/symbols xkeyboard-config-2.43/types xkeyboard-config-2.43/compat xkeyboard-config-2.43/keycodes /ucrt64/share/xkb/ || true
           cat > /ucrt64/lib/pkgconfig/xkeyboard-config.pc <<'PC'
           prefix=/ucrt64
           datadir=${prefix}/share
@@ -157,9 +157,9 @@ jobs:
         run: |
           set -e
           curl -sSL -o xkc.tar.xz https://www.x.org/releases/individual/data/xkeyboard-config/xkeyboard-config-2.43.tar.xz
-          tar -xf xkc.tar.xz
+          tar -xf xkc.tar.xz || true   # symlinked symbols (caps->capslock etc.) need Windows privileges
           mkdir -p /clang64/share/xkb
-          cp -r xkeyboard-config-2.43/rules xkeyboard-config-2.43/symbols xkeyboard-config-2.43/types xkeyboard-config-2.43/compat xkeyboard-config-2.43/keycodes /clang64/share/xkb/
+          cp -r xkeyboard-config-2.43/rules xkeyboard-config-2.43/symbols xkeyboard-config-2.43/types xkeyboard-config-2.43/compat xkeyboard-config-2.43/keycodes /clang64/share/xkb/ || true
           cat > /clang64/lib/pkgconfig/xkeyboard-config.pc <<'PC'
           prefix=/clang64
           datadir=${prefix}/share
